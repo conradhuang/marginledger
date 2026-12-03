@@ -262,13 +262,14 @@
       }
     };
 
+    const isEmbed = new URLSearchParams(window.location.search).get('embed') === '1';
     const existing = readConsent();
     if (existing) {
       applyConsent(existing);
       hideBanner();
     } else {
       loadGoatCounter();
-      if (banner) banner.hidden = false;
+      if (banner && !isEmbed) banner.hidden = false;
     }
 
     document.getElementById('ml-consent-accept')?.addEventListener('click', () => {

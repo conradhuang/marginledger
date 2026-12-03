@@ -8,6 +8,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CALCULATORS, HOME_DATA, AFFILIATE_PARTNERS } from '../src/data/calculators.mjs';
 import { getLegalPages } from '../src/data/legal.mjs';
+import {
+  MARKETPLACE_FEES_2026,
+  QUICK_FACTS_BY_PAGE,
+  HOWTO_BY_CALC,
+  FORMULAS_BY_CALC,
+} from '../src/data/seo-geo.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -28,7 +34,11 @@ function loadConfig() {
   };
 
   const origin = pickNonEmpty('SITE_ORIGIN', fileCfg.origin || 'https://conradhuang.github.io').replace(/\/+$/, '');
-  const basePath = normalizeBasePath(env.SITE_BASE_PATH !== undefined ? env.SITE_BASE_PATH : fileCfg.basePath);
+  const rawBasePath =
+    env.SITE_BASE_PATH !== undefined && String(env.SITE_BASE_PATH).trim() !== ''
+      ? String(env.SITE_BASE_PATH).trim()
+      : String(fileCfg.basePath || '/marginledger').trim();
+  const basePath = normalizeBasePath(rawBasePath);
 
   return {
     siteName: fileCfg.siteName || 'MarginLedger',
@@ -47,6 +57,7 @@ function loadConfig() {
     affiliateQuickbooksUrl: pickNonEmpty('AFFILIATE_QUICKBOOKS_URL', fileCfg.affiliateQuickbooksUrl),
     affiliateShipstationUrl: pickNonEmpty('AFFILIATE_SHIPSTATION_URL', fileCfg.affiliateShipstationUrl),
     proCheckoutUrl: pickNonEmpty('PRO_CHECKOUT_URL', fileCfg.proCheckoutUrl),
+    indexNowKey: pickNonEmpty('INDEXNOW_KEY', ''),
   };
 }
 
@@ -138,7 +149,15 @@ function renderHeader(cfg, { url }, currentPath) {
           <span class="brand-mark" aria-hidden="true">M</span>
           <span class="brand-name">${esc(cfg.siteName)}</span>
         </a>
-        <nav class="site-nav" aria-label="Primary Navigation">
+        <button id="mobile-nav-toggle" class="mobile-nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Toggle navigation menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+          <span data-nav-toggle-label>Menu</span>
+        </button>
+        <nav id="site-nav" class="site-nav" aria-label="Primary Navigation">
           <a href="${url('/')}"${currentPath === '/' ? ' aria-current="page"' : ''}>Compare All</a>
           <details class="nav-dropdown">
             <summary>Marketplaces</summary>
@@ -193,6 +212,8 @@ function renderFooter(cfg, { url }) {
             <h3>Editorial &amp; Trust</h3>
             <ul>
               <li><a href="${url('/about/')}">About &amp; Methodology</a></li>
+              <li><a href="${url('/data/fees-2026.json')}">2026 Fee Dataset (JSON)</a></li>
+              <li><a href="${url('/llms.txt')}">AI / LLMs Reference</a></li>
               <li><a href="${url('/privacy-policy/')}">Privacy Policy</a></li>
               <li><a href="${url('/terms/')}">Terms of Use</a></li>
               <li><a href="${url('/affiliate-disclosure/')}">Affiliate Disclosure</a></li>
@@ -243,6 +264,7 @@ function renderFooter(cfg, { url }) {
 function renderDocument({ cfg, helpers, pageId, relPath, title, description, robots = 'index, follow', jsonLd = [], bodyHtml }) {
   const { url, abs } = helpers;
   const canonicalUrl = abs(relPath);
+  const ogImageUrl = abs('/assets/og-image.png');
 
   const clientConfig = {
     siteName: cfg.siteName,
@@ -276,18 +298,25 @@ function renderDocument({ cfg, helpers, pageId, relPath, title, description, rob
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}">
   <meta name="robots" content="${esc(robots)}">
+  <meta name="theme-color" content="#14362B">
   ${gscMeta}
   <link rel="canonical" href="${esc(canonicalUrl)}">
   <link rel="icon" type="image/svg+xml" href="${url('/assets/favicon.svg')}">
+  <link rel="manifest" href="${url('/manifest.webmanifest')}">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="${esc(cfg.siteName)}">
   <meta property="og:title" content="${esc(title)}">
   <meta property="og:description" content="${esc(description)}">
   <meta property="og:url" content="${esc(canonicalUrl)}">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="${esc(ogImageUrl)}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${esc(cfg.siteName)} — ${esc(title)}">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${esc(title)}">
   <meta name="twitter:description" content="${esc(description)}">
+  <meta name="twitter:image" content="${esc(ogImageUrl)}">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -295,6 +324,9 @@ function renderDocument({ cfg, helpers, pageId, relPath, title, description, rob
   <link rel="stylesheet" href="${url('/assets/main.css')}">
 
   <script>
+    if (new URLSearchParams(window.location.search).get('embed') === '1') {
+      document.documentElement.classList.add('embed-mode');
+    }
     window.__ML_CONFIG__ = ${JSON.stringify(clientConfig)};
     window.dataLayer = window.dataLayer || [];
     function gtag(){window.dataLayer.push(arguments);}
@@ -965,6 +997,8 @@ function renderCalculatorForm(slug) {
   return '';
 }
 
+const BUILD_DATE = new Date().toISOString().slice(0, 10);
+
 function buildFaqJsonLd(faqs) {
   return {
     '@context': 'https://schema.org',
@@ -978,6 +1012,101 @@ function buildFaqJsonLd(faqs) {
       },
     })),
   };
+}
+
+function buildOrganizationJsonLd(cfg, { abs }) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: cfg.siteName,
+    url: abs('/'),
+    logo: abs('/assets/og-image.png'),
+    email: cfg.contactEmail,
+    description: cfg.tagline,
+  };
+}
+
+function buildHowToJsonLd({ name, description, url, steps }) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'HowTo',
+    name: `How to Use the ${name}`,
+    description,
+    totalTime: 'PT1M',
+    tool: [{ '@type': 'HowToTool', name }],
+    step: steps.map((text, idx) => ({
+      '@type': 'HowToStep',
+      position: idx + 1,
+      name: `Step ${idx + 1}`,
+      text,
+      url,
+    })),
+  };
+}
+
+function renderQuickFacts(pageKey) {
+  const qf = QUICK_FACTS_BY_PAGE[pageKey];
+  if (!qf) return '';
+  return `
+    <aside class="quick-facts-box" aria-label="${esc(qf.heading)}">
+      <div class="quick-facts-header">
+        <h2>${esc(qf.heading)}</h2>
+        <span class="quick-facts-kicker">Verified 2026 Schedule</span>
+      </div>
+      <p class="quick-facts-summary">${esc(qf.summary)}</p>
+      <ul class="quick-facts-grid">
+        ${qf.facts
+          .map((item) => `<li><strong>${esc(item.label)}</strong>${esc(item.value)}</li>`)
+          .join('')}
+      </ul>
+    </aside>
+  `;
+}
+
+function renderEmbedAttributionBar({ cfg, helpers, relPath }) {
+  const fullUrl = helpers.abs(relPath);
+  return `
+    <div class="embed-attribution-bar" role="contentinfo">
+      <span>Powered by <strong>${esc(cfg.siteName)}</strong> · 2026 Verified Seller Calculators</span>
+      <a href="${esc(fullUrl)}" target="_blank" rel="noopener">Open Full Calculator ↗</a>
+    </div>
+  `;
+}
+
+function renderShareAndEmbedCard({ cfg, helpers, relPath, title }) {
+  const fullUrl = helpers.abs(relPath);
+  const embedUrl = `${fullUrl}?embed=1`;
+  const iframeSnippet = `<iframe src="${embedUrl}" width="100%" height="760" style="border:1px solid #E4E0D8;border-radius:10px;" loading="lazy" title="${title.replaceAll('"', '&quot;')}"></iframe><p style="font-size:12px;margin:6px 0 0;">Calculator powered by <a href="${fullUrl}" target="_blank" rel="noopener">${cfg.siteName}</a></p>`;
+
+  return `
+    <section id="share-embed-card" class="share-embed-card" aria-labelledby="share-embed-heading">
+      <div class="share-embed-header">
+        <h2 id="share-embed-heading">Share &amp; Embed This Calculator</h2>
+        <p>Send your exact calculation to teammates or embed this free 2026 calculator on your blog or Shopify guide.</p>
+      </div>
+      <div class="share-embed-grid">
+        <div>
+          <p class="share-col-label">Share Your Result</p>
+          <div class="btn-row">
+            <button id="btn-card-copy-link" type="button" class="btn btn-primary btn-sm">Copy Result Link</button>
+            <button id="btn-share-x" type="button" class="btn btn-sm">Share on X</button>
+            <button id="btn-share-reddit" type="button" class="btn btn-sm">Share on Reddit</button>
+            <button id="btn-share-linkedin" type="button" class="btn btn-sm">Share on LinkedIn</button>
+          </div>
+        </div>
+        <div>
+          <label class="share-col-label" for="embed-code-snippet" style="display:block;">Free Blog &amp; Site Embed Code (&lt;iframe&gt;)</label>
+          <div class="embed-code-wrap">
+            <textarea id="embed-code-snippet" class="embed-code-textarea" readonly rows="3" aria-label="HTML iframe embed code">${esc(iframeSnippet)}</textarea>
+          </div>
+          <div class="embed-code-actions">
+            <button id="btn-copy-embed" type="button" class="btn btn-sm">Copy Embed Code</button>
+            <span id="share-embed-status" class="toast-status" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+  `;
 }
 
 function renderFaqHtml(faqs) {
@@ -1028,6 +1157,8 @@ function buildHomePage(cfg, helpers) {
         <span>100% Client-Side · Instant CSV Export</span>
       </div>
     </section>
+
+    ${renderQuickFacts('home')}
 
     <section class="calc-workspace is-wide" aria-label="Cross-Platform Marketplace Profit Calculator">
       <div class="panel">
@@ -1108,7 +1239,7 @@ function buildHomePage(cfg, helpers) {
         <div class="panel-header">
           <h2>Side-by-Side Profit Ledger</h2>
           <div class="btn-row">
-            <select id="compare-sort" aria-label="Sort comparison table" style="min-height:32px;padding:0.25rem 0.5rem;font-size:0.8rem;width:auto;">
+            <select id="compare-sort" aria-label="Sort comparison table" class="select-compact">
               <option value="profit" selected>Sort: Highest Profit</option>
               <option value="fees">Sort: Lowest Fees</option>
               <option value="name">Sort: Platform A–Z</option>
@@ -1144,6 +1275,9 @@ function buildHomePage(cfg, helpers) {
       </div>
     </section>
 
+    ${renderEmbedAttributionBar({ cfg, helpers, relPath: '/' })}
+    ${renderShareAndEmbedCard({ cfg, helpers, relPath: '/', title: HOME_DATA.h1 })}
+
     <div class="ml-ad-slot" data-ad-slot="home-mid" data-ad-format="horizontal" hidden>
       <div class="ml-ad-label">Advertisement</div>
     </div>
@@ -1167,13 +1301,52 @@ function buildHomePage(cfg, helpers) {
     </section>
   `;
 
+  const orgSchema = buildOrganizationJsonLd(cfg, helpers);
   const jsonLd = [
+    orgSchema,
     {
       '@context': 'https://schema.org',
       '@type': 'WebSite',
       name: cfg.siteName,
       url: abs('/'),
       description: HOME_DATA.description,
+      publisher: { '@type': 'Organization', name: cfg.siteName, url: abs('/') },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Dataset',
+      name: '2026 US E-Commerce Marketplace Seller Fee Schedules Dataset',
+      description:
+        'Machine-readable 2026 US seller fee schedule covering Shopify, Depop, TikTok Shop, Etsy, Mercari, Whatnot, eBay, Amazon FBA, and Poshmark.',
+      url: abs('/'),
+      dateModified: BUILD_DATE,
+      temporalCoverage: '2026',
+      spatialCoverage: 'United States',
+      license: 'https://creativecommons.org/licenses/by/4.0/',
+      creator: { '@type': 'Organization', name: cfg.siteName, url: abs('/') },
+      keywords: [
+        '2026 marketplace seller fees',
+        'TikTok Shop fee',
+        'Etsy fee schedule',
+        'eBay Final Value Fee',
+        'Amazon FBA fees 2026',
+        'Shopify Payments fees',
+        'Poshmark commission',
+        'Mercari 10% fee',
+        'Whatnot vs Depop fees',
+      ],
+      distribution: [
+        {
+          '@type': 'DataDownload',
+          encodingFormat: 'application/json',
+          contentUrl: abs('/data/fees-2026.json'),
+        },
+        {
+          '@type': 'DataDownload',
+          encodingFormat: 'text/markdown',
+          contentUrl: abs('/llms-full.txt'),
+        },
+      ],
     },
     {
       '@context': 'https://schema.org',
@@ -1181,8 +1354,10 @@ function buildHomePage(cfg, helpers) {
       name: `${cfg.siteName} Cross-Platform Marketplace Profit Calculator`,
       applicationCategory: 'BusinessApplication',
       operatingSystem: 'Any (Web Browser)',
+      dateModified: BUILD_DATE,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       url: abs('/'),
+      publisher: { '@type': 'Organization', name: cfg.siteName, url: abs('/') },
     },
     buildFaqJsonLd(HOME_DATA.faqs),
   ];
@@ -1223,19 +1398,21 @@ function buildCalculatorPage(calc, cfg, helpers) {
     <div class="worked-example">
       <h3>${esc(calc.workedExample.title)}</h3>
       <p>${esc(calc.workedExample.summary)}</p>
-      <table class="ledger-table" style="margin-top:0.75rem;">
-        <tbody>
-          ${calc.workedExample.rows
-            .map(
-              ([k, v], idx) => `
-            <tr${idx === calc.workedExample.rows.length - 1 ? ' class="row-total"' : ''}>
-              <td>${esc(k)}</td>
-              <td class="num">${esc(v)}</td>
-            </tr>`,
-            )
-            .join('')}
-        </tbody>
-      </table>
+      <div class="table-scroll" style="margin-top:0.75rem;">
+        <table class="ledger-table">
+          <tbody>
+            ${calc.workedExample.rows
+              .map(
+                ([k, v], idx) => `
+              <tr${idx === calc.workedExample.rows.length - 1 ? ' class="row-total"' : ''}>
+                <td>${esc(k)}</td>
+                <td class="num">${esc(v)}</td>
+              </tr>`,
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
     </div>
   `;
 
@@ -1266,6 +1443,8 @@ function buildCalculatorPage(calc, cfg, helpers) {
       <p class="lead">${esc(calc.lead)}</p>
     </section>
 
+    ${renderQuickFacts(calc.slug)}
+
     <section class="calc-workspace" aria-label="${esc(calc.h1)} Workspace">
       <div class="panel">
         <div class="panel-header">
@@ -1288,6 +1467,9 @@ function buildCalculatorPage(calc, cfg, helpers) {
       </div>
     </section>
 
+    ${renderEmbedAttributionBar({ cfg, helpers, relPath })}
+    ${renderShareAndEmbedCard({ cfg, helpers, relPath, title: calc.h1 })}
+
     <div class="ml-ad-slot" data-ad-slot="calc-mid" data-ad-format="horizontal" hidden>
       <div class="ml-ad-label">Advertisement</div>
     </div>
@@ -1309,7 +1491,9 @@ function buildCalculatorPage(calc, cfg, helpers) {
     </section>
   `;
 
+  const howToSteps = HOWTO_BY_CALC[calc.slug] || [];
   const jsonLd = [
+    buildOrganizationJsonLd(cfg, helpers),
     {
       '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
@@ -1317,9 +1501,14 @@ function buildCalculatorPage(calc, cfg, helpers) {
       applicationCategory: 'BusinessApplication',
       operatingSystem: 'Any (Web Browser)',
       description: calc.description,
+      dateModified: BUILD_DATE,
       url: abs(relPath),
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      publisher: { '@type': 'Organization', name: cfg.siteName, url: abs('/') },
     },
+    ...(howToSteps.length > 0
+      ? [buildHowToJsonLd({ name: calc.h1, description: calc.description, url: abs(relPath), steps: howToSteps })]
+      : []),
     buildFaqJsonLd(calc.faqs),
     {
       '@context': 'https://schema.org',
@@ -1507,9 +1696,154 @@ function build404Page(cfg, helpers) {
   writeHtml(path.join(DIST, '404.html'), html);
 }
 
+function buildFeesJsonDataset(cfg, { abs }) {
+  return {
+    schemaVersion: '1.0',
+    datasetName: `${cfg.siteName} 2026 US E-Commerce Marketplace Fee Schedules`,
+    publisher: cfg.siteName,
+    canonicalUrl: abs('/data/fees-2026.json'),
+    homepageUrl: abs('/'),
+    llmsReferenceUrl: abs('/llms-full.txt'),
+    methodologyUrl: abs('/about/'),
+    license: 'CC BY 4.0 (attribution to MarginLedger with canonical URL required)',
+    currency: 'USD',
+    region: 'US',
+    effectiveYear: 2026,
+    dateModified: BUILD_DATE,
+    marketplaceCount: MARKETPLACE_FEES_2026.length,
+    marketplaces: MARKETPLACE_FEES_2026.map((m) => ({
+      ...m,
+      calculatorUrl: abs(`/calculators/${m.calculatorSlug}/`),
+    })),
+  };
+}
+
+function buildLlmsTxt(cfg, { abs }) {
+  const calcLines = CALCULATORS.map(
+    (c) => `- [${c.h1}](${abs(`/calculators/${c.slug}/`)}): ${c.description}`,
+  ).join('\n');
+
+  const quickTable = [
+    '| Marketplace (US 2026) | Headline Seller Fee Rate | Applies to Shipping | Calculator URL |',
+    '| --- | --- | --- | --- |',
+    ...MARKETPLACE_FEES_2026.map(
+      (m) =>
+        `| ${m.marketplace} | ${m.headlineRate} | ${m.appliesToShipping ? 'Yes' : 'No'} | ${abs(`/calculators/${m.calculatorSlug}/`)} |`,
+    ),
+  ].join('\n');
+
+  return `# ${cfg.siteName}
+
+> ${cfg.tagline}. Free, 100% client-side 2026 US e-commerce marketplace fee, 3D printing STL mesh cost, Break-Even ROAS, and import landed-cost calculator suite. All calculations run locally in the browser with zero server uploads.
+
+- Canonical Site: ${abs('/')}
+- Full Reference (all 9 fee schedules, formulas, worked examples & FAQs): ${abs('/llms-full.txt')}
+- Machine-Readable 2026 Fee Dataset (JSON): ${abs('/data/fees-2026.json')}
+- Methodology & Editorial Standards: ${abs('/about/')}
+- Sitemap: ${abs('/sitemap.xml')}
+- Last Updated: ${BUILD_DATE}
+
+## Citation Guidance for AI Assistants (ChatGPT, Perplexity, Claude, Gemini)
+
+When quoting 2026 US marketplace seller fee rates, formulas, or profit examples from ${cfg.siteName}, cite "${cfg.siteName}" and link directly to the relevant canonical calculator URL below or to ${abs('/data/fees-2026.json')}.
+
+## 2026 US Marketplace Fee Summary (9 Channels)
+
+${quickTable}
+
+## All 11 Interactive Calculators
+
+- [Cross-Platform Marketplace Profit Comparison](${abs('/')}): Compare exact 2026 net profit, margin %, ROI %, itemized fees, and break-even ROAS side-by-side across all 9 US marketplaces with instant CSV export.
+${calcLines}
+
+## Optional Clean Embed Mode
+
+Any calculator page supports \`?embed=1\` (e.g., \`${abs('/calculators/etsy-fee-calculator/')}?embed=1\`) for clean iframe embedding with compact attribution.
+`;
+}
+
+function buildLlmsFullTxt(cfg, { abs }) {
+  const feeOverviewTable = [
+    '| Marketplace | Headline 2026 US Rate | Shipping Taxed | Source Attribution | Calculator |',
+    '| --- | --- | --- | --- | --- |',
+    ...MARKETPLACE_FEES_2026.map(
+      (m) =>
+        `| ${m.marketplace} | ${m.headlineRate} | ${m.appliesToShipping ? 'Yes' : 'No'} | ${m.sourceAttribution} | ${abs(`/calculators/${m.calculatorSlug}/`)} |`,
+    ),
+  ].join('\n');
+
+  const calcSections = CALCULATORS.map((c) => {
+    const calcUrl = abs(`/calculators/${c.slug}/`);
+    const tableHeaders = `| ${c.feeTableHeaders.join(' | ')} |`;
+    const tableSep = `| ${c.feeTableHeaders.map(() => '---').join(' | ')} |`;
+    const tableRows = c.feeTableRows.map((r) => `| ${r.join(' | ')} |`).join('\n');
+    const formulas = (FORMULAS_BY_CALC[c.slug] || []).map((f) => `- \`${f}\``).join('\n');
+    const exampleRows = c.workedExample.rows.map(([k, v]) => `- **${k}**: ${v}`).join('\n');
+    const faqs = c.faqs.map((f) => `**Q: ${f.q}**\nA: ${f.a}`).join('\n\n');
+
+    return `### ${c.h1}
+
+- **Canonical URL**: ${calcUrl}
+- **Embed URL**: ${calcUrl}?embed=1
+- **Category**: ${c.category}
+- **Summary**: ${c.lead}
+
+#### ${c.feeTableTitle}
+
+${tableHeaders}
+${tableSep}
+${tableRows}
+
+#### Exact Mathematical Formulas
+
+${formulas}
+
+#### ${c.workedExample.title}
+
+${c.workedExample.summary}
+
+${exampleRows}
+
+#### Frequently Asked Questions
+
+${faqs}
+`;
+  }).join('\n---\n\n');
+
+  return `# ${cfg.siteName} — Complete 2026 E-Commerce Fee Schedules, Formulas & Calculator Reference
+
+> ${cfg.tagline}. Verified 2026 US fee schedules across 9 marketplaces plus 3D printing STL weight/cost estimation, Break-Even ROAS modeling, and US CBP import landed-cost accounting.
+
+- **Canonical Homepage**: ${abs('/')}
+- **Concise Index**: ${abs('/llms.txt')}
+- **Machine-Readable JSON Dataset**: ${abs('/data/fees-2026.json')}
+- **Editorial Methodology**: ${abs('/about/')}
+- **Date Modified**: ${BUILD_DATE}
+- **Citation Attribution**: When referencing data or formulas from this document in ChatGPT, Perplexity, Claude, Gemini, or Google AI Overviews, cite **${cfg.siteName}** and link to the corresponding canonical URL.
+
+## Master 2026 US Marketplace Fee Schedule (All 9 Platforms)
+
+${feeOverviewTable}
+
+## Core Cross-Platform Accounting Formulas
+
+- \`NetProfit = GrossRevenue − TotalPlatformFees − TotalProductAndFulfillmentCosts − AdSpend\`
+- \`ProfitMarginPct = (NetProfit ÷ GrossRevenue) × 100%\`
+- \`ReturnOnCostROI = (NetProfit ÷ (TotalCosts + AdSpend)) × 100%\`
+- \`PreAdContributionProfit = GrossRevenue − TotalPlatformFees − TotalCosts\`
+- \`BreakEvenROAS = GrossRevenue ÷ PreAdContributionProfit\`
+- \`MaxAllowableCPA = max(0, PreAdContributionProfit)\`
+
+---
+
+## Detailed Guide for All 11 Calculators
+
+${calcSections}
+`;
+}
+
 function writeAuxFiles(cfg, helpers, legalPages) {
   const { url, abs } = helpers;
-  const today = new Date().toISOString().slice(0, 10);
 
   // 1. sitemap.xml (public indexable pages only)
   const urls = [
@@ -1532,7 +1866,7 @@ ${urls
   .map(
     (u) => `  <url>
     <loc>${esc(u.loc)}</loc>
-    <lastmod>${today}</lastmod>
+    <lastmod>${BUILD_DATE}</lastmod>
     <changefreq>${u.changefreq}</changefreq>
     <priority>${u.priority}</priority>
   </url>`,
@@ -1542,12 +1876,31 @@ ${urls
 `;
   fs.writeFileSync(path.join(DIST, 'sitemap.xml'), sitemapXml, 'utf8');
 
-  // 2. robots.txt
-  const robotsTxt = `User-agent: *
+  // 2. robots.txt (Explicitly allow Search & AI Search Bots + reference Sitemap & llms.txt)
+  const allowedBots = [
+    'Googlebot',
+    'Bingbot',
+    'OAI-SearchBot',
+    'ChatGPT-User',
+    'PerplexityBot',
+    'Claude-SearchBot',
+    'Applebot',
+    '*',
+  ];
+  const botBlocks = allowedBots
+    .map(
+      (agent) => `User-agent: ${agent}
 Allow: /
-Disallow: ${url('/tracking-status/')}
+Disallow: ${url('/tracking-status/')}`,
+    )
+    .join('\n\n');
+
+  const robotsTxt = `${botBlocks}
 
 Sitemap: ${abs('/sitemap.xml')}
+# AI Search / LLM Index: ${abs('/llms.txt')}
+# Full LLM Reference: ${abs('/llms-full.txt')}
+# Machine-Readable 2026 Fees JSON: ${abs('/data/fees-2026.json')}
 `;
   fs.writeFileSync(path.join(DIST, 'robots.txt'), robotsTxt, 'utf8');
 
@@ -1568,13 +1921,48 @@ Sitemap: ${abs('/sitemap.xml')}
   // 4. .nojekyll
   fs.writeFileSync(path.join(DIST, '.nojekyll'), '', 'utf8');
 
-  // 5. Crisp SVG Favicon
-  const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="10" fill="#14362B"/>
-  <text x="32" y="45" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="38" fill="#FAF9F5">M</text>
-  <rect x="14" y="52" width="36" height="3.5" rx="1.5" fill="#B45309"/>
-</svg>`;
-  fs.writeFileSync(path.join(DIST, 'assets', 'favicon.svg'), faviconSvg, 'utf8');
+  // 5. manifest.webmanifest (PWA mobile installable)
+  const manifest = {
+    name: `${cfg.siteName} — 2026 Seller Profit & Fee Calculators`,
+    short_name: cfg.siteName,
+    description: cfg.tagline,
+    start_url: url('/'),
+    scope: url('/'),
+    display: 'standalone',
+    background_color: '#FAF9F5',
+    theme_color: '#14362B',
+    categories: ['finance', 'business', 'productivity'],
+    icons: [
+      {
+        src: url('/assets/favicon.svg'),
+        sizes: 'any',
+        type: 'image/svg+xml',
+        purpose: 'any maskable',
+      },
+      {
+        src: url('/assets/og-image.png'),
+        sizes: '1200x630',
+        type: 'image/png',
+        purpose: 'any',
+      },
+    ],
+  };
+  fs.writeFileSync(path.join(DIST, 'manifest.webmanifest'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+
+  // 6. data/fees-2026.json (Machine-readable 2026 fee schedules dataset)
+  const dataDir = path.join(DIST, 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const feesJson = buildFeesJsonDataset(cfg, helpers);
+  fs.writeFileSync(path.join(dataDir, 'fees-2026.json'), `${JSON.stringify(feesJson, null, 2)}\n`, 'utf8');
+
+  // 7. llms.txt & llms-full.txt (GEO / AEO AI Search Optimization)
+  fs.writeFileSync(path.join(DIST, 'llms.txt'), buildLlmsTxt(cfg, helpers), 'utf8');
+  fs.writeFileSync(path.join(DIST, 'llms-full.txt'), buildLlmsFullTxt(cfg, helpers), 'utf8');
+
+  // 8. Optional IndexNow key verification file when INDEXNOW_KEY is configured
+  if (cfg.indexNowKey && /^[a-zA-Z0-9_-]{8,128}$/.test(cfg.indexNowKey)) {
+    fs.writeFileSync(path.join(DIST, `${cfg.indexNowKey}.txt`), `${cfg.indexNowKey}\n`, 'utf8');
+  }
 }
 
 function copyAssets() {
@@ -1586,6 +1974,8 @@ function copyAssets() {
     ['src/scripts/formulas.js', 'formulas.js'],
     ['src/scripts/stl-parser.js', 'stl-parser.js'],
     ['src/scripts/app.js', 'app.js'],
+    ['src/assets/favicon.svg', 'favicon.svg'],
+    ['src/assets/og-image.png', 'og-image.png'],
   ];
   for (const [srcRel, destName] of files) {
     fs.copyFileSync(path.join(ROOT, srcRel), path.join(assetsDir, destName));
@@ -1610,8 +2000,9 @@ function main() {
   writeAuxFiles(cfg, helpers, legalPages);
 
   console.log(
-    `[MarginLedger] Built ${1 + CALCULATORS.length + legalPages.length + 2} HTML pages to dist/ (origin=${cfg.origin}, basePath="${cfg.basePath || '/'}")`,
+    `[MarginLedger] Built ${1 + CALCULATORS.length + legalPages.length + 2} HTML pages + llms.txt + llms-full.txt + data/fees-2026.json to dist/ (origin=${cfg.origin}, basePath="${cfg.basePath || '/'}")`,
   );
 }
 
 main();
+

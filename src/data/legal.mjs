@@ -26,6 +26,13 @@ export function getLegalPages(config) {
           <li><strong>Zero Hidden Biases:</strong> Fee formulas are strictly deterministic and never altered by commercial relationships. See our <a href="{{BASE}}/affiliate-disclosure/">Affiliate Disclosure</a> for full transparency on how we keep these tools free.</li>
         </ul>
 
+        <h2>Open Machine-Readable Dataset &amp; Citation</h2>
+        <p>Researchers, e-commerce analysts, spreadsheets, and AI search assistants can access our structured 2026 US marketplace fee dataset and full Markdown formula reference directly:</p>
+        <ul>
+          <li><a href="{{BASE}}/data/fees-2026.json"><code>/data/fees-2026.json</code></a> — Machine-readable JSON dataset covering all 9 major US marketplace fee schedules with source attribution and modification dates.</li>
+          <li><a href="{{BASE}}/llms.txt"><code>/llms.txt</code></a> and <a href="{{BASE}}/llms-full.txt"><code>/llms-full.txt</code></a> — Concise and full Markdown references covering all 11 calculators, exact formulas, and 2026 fee tables.</li>
+        </ul>
+
         <h2>Spot a Fee Schedule Change?</h2>
         <p>Marketplaces revise fee tiers periodically. If you notice a category rate change or want to request a new specialty calculator, email us at <a href="mailto:${email}">${email}</a> and we will audit and update the schedule promptly.</p>
       `,

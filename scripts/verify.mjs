@@ -303,11 +303,18 @@ function walkHtml(dir, out = []) {
 }
 
 const fileCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'site.config.json'), 'utf8'));
-const rawBase = process.env.SITE_BASE_PATH !== undefined ? process.env.SITE_BASE_PATH : fileCfg.basePath;
+const rawBase =
+  process.env.SITE_BASE_PATH !== undefined && String(process.env.SITE_BASE_PATH).trim() !== ''
+    ? String(process.env.SITE_BASE_PATH).trim()
+    : String(fileCfg.basePath || '/marginledger').trim();
 const basePath = !rawBase || rawBase === '/' ? '' : `/${String(rawBase).replace(/^\/+|\/+$/g, '')}`;
-const origin = String(process.env.SITE_ORIGIN || fileCfg.origin).replace(/\/+$/, '');
+const origin = String(
+  process.env.SITE_ORIGIN !== undefined && String(process.env.SITE_ORIGIN).trim() !== ''
+    ? process.env.SITE_ORIGIN
+    : fileCfg.origin,
+).replace(/\/+$/, '');
 
-test('dist/ exists with all 19 expected HTML pages and core static files', () => {
+test('dist/ exists with all 19 HTML pages and core static, GEO & PWA files', () => {
   assert.ok(fs.existsSync(DIST), 'dist/ missing — run node scripts/build.mjs first');
   const htmlFiles = walkHtml(DIST);
   assert.equal(htmlFiles.length, 19, `Expected 19 HTML files (1 home + 11 calcs + 5 legal + tracking + 404), got ${htmlFiles.length}`);
@@ -315,14 +322,36 @@ test('dist/ exists with all 19 expected HTML pages and core static files', () =>
   for (const calc of CALCULATORS) {
     assert.ok(fs.existsSync(path.join(DIST, 'calculators', calc.slug, 'index.html')), `Missing calculator page ${calc.slug}`);
   }
-  for (const reqFile of ['sitemap.xml', 'robots.txt', 'ads.txt', '.nojekyll', '404.html', 'assets/main.css', 'assets/app.js', 'assets/monetization.js', 'assets/stl-parser.js', 'assets/formulas.js', 'assets/favicon.svg']) {
-    assert.ok(fs.existsSync(path.join(DIST, reqFile)), `Missing ${reqFile}`);
+  for (const reqFile of [
+    'sitemap.xml',
+    'robots.txt',
+    'ads.txt',
+    '.nojekyll',
+    '404.html',
+    'llms.txt',
+    'llms-full.txt',
+    'data/fees-2026.json',
+    'manifest.webmanifest',
+    'assets/main.css',
+    'assets/app.js',
+    'assets/monetization.js',
+    'assets/stl-parser.js',
+    'assets/formulas.js',
+    'assets/favicon.svg',
+    'assets/og-image.png',
+  ]) {
+    const full = path.join(DIST, reqFile);
+    assert.ok(fs.existsSync(full), `Missing ${reqFile}`);
+    if (reqFile !== '.nojekyll') {
+      assert.ok(fs.statSync(full).size > 0, `Empty artifact ${reqFile}`);
+    }
   }
 });
 
-test('Every HTML page has unique <title>, <meta description>, single <h1>, valid JSON-LD & zero broken internal links', () => {
+test('Every HTML page has SEO, OG/Twitter, PWA meta, mobile nav, valid JSON-LD & zero broken internal links', () => {
   const htmlFiles = walkHtml(DIST);
   const seenTitles = new Map();
+  const expectedOgImg = `${origin}${basePath}/assets/og-image.png`;
 
   for (const file of htmlFiles) {
     const rel = path.relative(DIST, file);
@@ -347,6 +376,19 @@ test('Every HTML page has unique <title>, <meta description>, single <h1>, valid
     const canonMatch = html.match(/<link\s+rel="canonical"\s+href="([^"]+)"/);
     assert.ok(canonMatch && canonMatch[1].startsWith(`${origin}${basePath}/`), `Invalid canonical URL in ${rel}: ${canonMatch?.[1]}`);
 
+    // OpenGraph, Twitter Card, Favicon, Manifest & Theme Color
+    assert.ok(html.includes(`<meta property="og:image" content="${expectedOgImg}">`), `Missing og:image in ${rel}`);
+    assert.ok(html.includes('<meta property="og:image:width" content="1200">'), `Missing og:image:width in ${rel}`);
+    assert.ok(html.includes('<meta property="og:image:height" content="630">'), `Missing og:image:height in ${rel}`);
+    assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'), `Missing summary_large_image in ${rel}`);
+    assert.ok(html.includes(`<meta name="twitter:image" content="${expectedOgImg}">`), `Missing twitter:image in ${rel}`);
+    assert.ok(html.includes(`href="${basePath}/assets/favicon.svg"`), `Missing favicon link in ${rel}`);
+    assert.ok(html.includes(`href="${basePath}/manifest.webmanifest"`), `Missing manifest link in ${rel}`);
+    assert.ok(html.includes('<meta name="theme-color" content="#14362B">'), `Missing theme-color in ${rel}`);
+
+    // Accessible mobile hamburger nav toggle
+    assert.ok(html.includes('id="mobile-nav-toggle"') && html.includes('aria-expanded="false"') && html.includes('aria-controls="site-nav"'), `Missing accessible mobile nav toggle in ${rel}`);
+
     // Tracking status page must be noindex, nofollow
     if (rel === path.join('tracking-status', 'index.html')) {
       assert.ok(html.includes('content="noindex, nofollow"'), 'tracking-status must be noindex, nofollow');
@@ -354,15 +396,33 @@ test('Every HTML page has unique <title>, <meta description>, single <h1>, valid
 
     // Valid JSON-LD scripts
     const ldMatches = [...html.matchAll(/<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
-    const types = [];
-    for (const m of ldMatches) {
-      const parsed = JSON.parse(m[1]);
-      types.push(parsed['@type']);
+    const parsedLd = ldMatches.map((m) => JSON.parse(m[1]));
+    const types = parsedLd.map((p) => p['@type']);
+
+    if (rel === 'index.html') {
+      assert.ok(types.includes('Organization'), 'Missing Organization JSON-LD on Home');
+      assert.ok(types.includes('WebSite'), 'Missing WebSite JSON-LD on Home');
+      assert.ok(types.includes('Dataset'), 'Missing Dataset JSON-LD on Home');
+      assert.ok(types.includes('SoftwareApplication'), 'Missing SoftwareApplication JSON-LD on Home');
+      assert.ok(types.includes('FAQPage'), 'Missing FAQPage JSON-LD on Home');
+      const sw = parsedLd.find((p) => p['@type'] === 'SoftwareApplication');
+      assert.ok(sw?.dateModified, 'Missing dateModified on Home SoftwareApplication');
+      assert.ok(html.includes('id="share-embed-card"'), 'Missing Share & Embed card on Home');
+      assert.ok(html.includes('class="quick-facts-box"'), 'Missing 2026 Quick Facts callout on Home');
+      assert.ok(html.includes('class="embed-attribution-bar"'), 'Missing embed attribution bar on Home');
     }
+
     if (rel.startsWith(`calculators${path.sep}`)) {
+      assert.ok(types.includes('Organization'), `Missing Organization JSON-LD in ${rel}`);
       assert.ok(types.includes('SoftwareApplication'), `Missing SoftwareApplication JSON-LD in ${rel}`);
+      assert.ok(types.includes('HowTo'), `Missing HowTo JSON-LD in ${rel}`);
       assert.ok(types.includes('FAQPage'), `Missing FAQPage JSON-LD in ${rel}`);
       assert.ok(types.includes('BreadcrumbList'), `Missing BreadcrumbList JSON-LD in ${rel}`);
+      const sw = parsedLd.find((p) => p['@type'] === 'SoftwareApplication');
+      assert.ok(sw?.dateModified, `Missing dateModified on SoftwareApplication in ${rel}`);
+      assert.ok(html.includes('id="share-embed-card"'), `Missing Share & Embed card in ${rel}`);
+      assert.ok(html.includes('class="quick-facts-box"'), `Missing 2026 Quick Facts callout in ${rel}`);
+      assert.ok(html.includes('class="embed-attribution-bar"'), `Missing embed attribution bar in ${rel}`);
     }
 
     // Check internal links & assets resolve to dist/
@@ -398,7 +458,38 @@ test('Every HTML page has unique <title>, <meta description>, single <h1>, valid
   }
 });
 
-test('sitemap.xml, robots.txt and ads.txt are well-formed', () => {
+test('GEO/AEO artifacts (llms.txt, llms-full.txt, data/fees-2026.json, manifest.webmanifest, og-image.png) are valid', () => {
+  const llms = fs.readFileSync(path.join(DIST, 'llms.txt'), 'utf8');
+  assert.ok(llms.includes(`${origin}${basePath}/llms-full.txt`), 'llms.txt must link to llms-full.txt');
+  assert.ok(llms.includes(`${origin}${basePath}/data/fees-2026.json`), 'llms.txt must link to data/fees-2026.json');
+  for (const calc of CALCULATORS) {
+    assert.ok(llms.includes(`/calculators/${calc.slug}/`), `llms.txt missing calculator ${calc.slug}`);
+  }
+
+  const llmsFull = fs.readFileSync(path.join(DIST, 'llms-full.txt'), 'utf8');
+  assert.ok(llmsFull.length > 5000, 'llms-full.txt should contain comprehensive formulas & fee tables');
+  for (const mp of ['Shopify', 'Depop', 'TikTok Shop', 'Etsy', 'Mercari', 'Whatnot', 'eBay', 'Amazon FBA', 'Poshmark']) {
+    assert.ok(llmsFull.includes(mp), `llms-full.txt missing marketplace ${mp}`);
+  }
+
+  const feesData = JSON.parse(fs.readFileSync(path.join(DIST, 'data', 'fees-2026.json'), 'utf8'));
+  assert.equal(feesData.marketplaces.length, 9, 'fees-2026.json must include all 9 marketplaces');
+  assert.ok(feesData.dateModified, 'fees-2026.json must include dateModified');
+  assert.equal(feesData.canonicalUrl, `${origin}${basePath}/data/fees-2026.json`);
+  for (const m of feesData.marketplaces) {
+    assert.ok(m.sourceAttribution && m.calculatorUrl.startsWith(`${origin}${basePath}/`), `Incomplete entry in fees-2026.json for ${m.marketplace}`);
+  }
+
+  const manifest = JSON.parse(fs.readFileSync(path.join(DIST, 'manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.theme_color, '#14362B');
+  assert.equal(manifest.start_url, `${basePath}/`);
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 1, 'manifest.webmanifest must define icons');
+
+  const pngHeader = fs.readFileSync(path.join(DIST, 'assets', 'og-image.png')).subarray(0, 8);
+  assert.deepEqual([...pngHeader], [137, 80, 78, 71, 13, 10, 26, 10], 'og-image.png must be a valid PNG');
+});
+
+test('sitemap.xml, AI-friendly robots.txt and ads.txt are well-formed', () => {
   const sitemap = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
   assert.ok(sitemap.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
@@ -410,8 +501,12 @@ test('sitemap.xml, robots.txt and ads.txt are well-formed', () => {
   }
 
   const robots = fs.readFileSync(path.join(DIST, 'robots.txt'), 'utf8');
+  for (const bot of ['Googlebot', 'Bingbot', 'OAI-SearchBot', 'ChatGPT-User', 'PerplexityBot', 'Claude-SearchBot', 'Applebot']) {
+    assert.ok(robots.includes(`User-agent: ${bot}`), `robots.txt missing explicit rule for ${bot}`);
+  }
   assert.ok(robots.includes(`Disallow: ${basePath}/tracking-status/`), 'robots.txt must disallow tracking-status');
   assert.ok(robots.includes(`Sitemap: ${origin}${basePath}/sitemap.xml`), 'robots.txt must point to sitemap.xml');
+  assert.ok(robots.includes(`${origin}${basePath}/llms.txt`), 'robots.txt must reference llms.txt');
 
   const adsTxt = fs.readFileSync(path.join(DIST, 'ads.txt'), 'utf8');
   assert.ok(adsTxt.trim().length > 20, 'ads.txt must be non-empty');
@@ -425,3 +520,4 @@ if (process.exitCode && process.exitCode !== 0) {
 } else {
   console.log(`\nAll ${passed} verification suites PASSED!`);
 }
+

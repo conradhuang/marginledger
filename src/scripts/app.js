@@ -89,21 +89,29 @@ function readFormValues(form) {
 
 function buildShareUrl(form) {
   const params = new URLSearchParams();
-  for (const el of form.elements) {
-    if (!el.name) continue;
-    if (el.type === 'checkbox') {
-      params.set(el.name, el.checked ? '1' : '0');
-    } else if (el.value !== '') {
-      params.set(el.name, el.value);
+  if (form) {
+    for (const el of form.elements) {
+      if (!el.name) continue;
+      if (el.type === 'checkbox') {
+        params.set(el.name, el.checked ? '1' : '0');
+      } else if (el.value !== '') {
+        params.set(el.name, el.value);
+      }
     }
   }
-  const url = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+  const qs = params.toString();
+  const shareUrl = `${window.location.origin}${window.location.pathname}${qs ? `?${qs}` : ''}`;
   try {
-    window.history.replaceState({}, '', `?${params.toString()}`);
+    const curParams = new URLSearchParams(window.location.search);
+    if (curParams.get('embed') === '1') {
+      params.set('embed', '1');
+    }
+    const barQs = params.toString();
+    window.history.replaceState({}, '', barQs ? `?${barQs}` : window.location.pathname);
   } catch (_) {
     // Ignore history restrictions
   }
-  return url;
+  return shareUrl;
 }
 
 function bindShareAndReset(form, onUpdate) {
@@ -441,12 +449,14 @@ function initSingleCalculator(pageSlug) {
             <div style="font-size:0.82rem;color:var(--ink-muted);margin-bottom:0.75rem;">
               Margin ${fmtPct(w.profitMarginPct)} · ROI ${fmtPct(w.roiPct)}
             </div>
-            <table class="ledger-table">
-              <tbody>
-                ${w.itemized.map((i) => `<tr><td>${escHtml(i.label)}</td><td class="num">-${fmtMoney(i.amount)}</td></tr>`).join('')}
-                <tr class="row-subtotal"><td>Total Platform Fees</td><td class="num">-${fmtMoney(w.totalFees)}</td></tr>
-              </tbody>
-            </table>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <tbody>
+                  ${w.itemized.map((i) => `<tr><td>${escHtml(i.label)}</td><td class="num">-${fmtMoney(i.amount)}</td></tr>`).join('')}
+                  <tr class="row-subtotal"><td>Total Platform Fees</td><td class="num">-${fmtMoney(w.totalFees)}</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
           <div class="compare-card ${winner === 'Depop (US)' ? 'is-winner' : ''}">
             <h3>Depop (US) ${winner === 'Depop (US)' ? '<span class="best-tag">Higher Net</span>' : ''}</h3>
@@ -454,12 +464,14 @@ function initSingleCalculator(pageSlug) {
             <div style="font-size:0.82rem;color:var(--ink-muted);margin-bottom:0.75rem;">
               Margin ${fmtPct(d.profitMarginPct)} · ROI ${fmtPct(d.roiPct)}
             </div>
-            <table class="ledger-table">
-              <tbody>
-                ${d.itemized.map((i) => `<tr><td>${escHtml(i.label)}</td><td class="num">-${fmtMoney(i.amount)}</td></tr>`).join('')}
-                <tr class="row-subtotal"><td>Total Platform Fees</td><td class="num">-${fmtMoney(d.totalFees + d.adSpend)}</td></tr>
-              </tbody>
-            </table>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <tbody>
+                  ${d.itemized.map((i) => `<tr><td>${escHtml(i.label)}</td><td class="num">-${fmtMoney(i.amount)}</td></tr>`).join('')}
+                  <tr class="row-subtotal"><td>Total Platform Fees</td><td class="num">-${fmtMoney(d.totalFees + d.adSpend)}</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       `;
@@ -945,7 +957,138 @@ function initTrackingStatus() {
   renderDashboard();
 }
 
-// Boot controller for current page
+/**
+ * ?embed=1 Mode (iframe widget mode)
+ */
+function initEmbedMode() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('embed') === '1') {
+    document.documentElement.classList.add('embed-mode');
+    document.body.classList.add('embed-mode');
+  }
+}
+
+/**
+ * Accessible Mobile Navigation Toggle (<= 768px)
+ */
+function initMobileNav() {
+  const toggleBtn = document.getElementById('mobile-nav-toggle');
+  const nav = document.getElementById('site-nav');
+  if (!toggleBtn || !nav) return;
+
+  const setOpen = (open) => {
+    toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    nav.classList.toggle('is-open', open);
+    const labelEl = toggleBtn.querySelector('[data-nav-toggle-label]');
+    if (labelEl) labelEl.textContent = open ? 'Close' : 'Menu';
+  };
+
+  toggleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = toggleBtn.getAttribute('aria-expanded') === 'true';
+    setOpen(!isOpen);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && toggleBtn.getAttribute('aria-expanded') === 'true') {
+      setOpen(false);
+      toggleBtn.focus();
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (toggleBtn.getAttribute('aria-expanded') !== 'true') return;
+    if (!nav.contains(e.target) && !toggleBtn.contains(e.target)) {
+      setOpen(false);
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 768 && toggleBtn.getAttribute('aria-expanded') === 'true') {
+      setOpen(false);
+    }
+  });
+}
+
+/**
+ * Share & Embed This Calculator Multiplier Card
+ */
+function initShareAndEmbed() {
+  const card = document.getElementById('share-embed-card');
+  if (!card) return;
+
+  const form = document.querySelector('[data-calc-form]');
+  const statusEl = document.getElementById('share-embed-status');
+  const copyLinkBtn = document.getElementById('btn-card-copy-link');
+  const shareXBtn = document.getElementById('btn-share-x');
+  const shareRedditBtn = document.getElementById('btn-share-reddit');
+  const shareLinkedInBtn = document.getElementById('btn-share-linkedin');
+  const embedTextarea = document.getElementById('embed-code-snippet');
+  const copyEmbedBtn = document.getElementById('btn-copy-embed');
+
+  const showStatus = (msg) => {
+    if (!statusEl) return;
+    statusEl.textContent = msg;
+    setTimeout(() => {
+      if (statusEl.textContent === msg) statusEl.textContent = '';
+    }, 3200);
+  };
+
+  const getCurrentShareUrl = () => (form ? buildShareUrl(form) : window.location.href.split('#')[0]);
+  const getShareTitle = () => document.title.replace(/\s+—\s+MarginLedger$/, '') + ' | MarginLedger';
+
+  copyLinkBtn?.addEventListener('click', async () => {
+    const shareUrl = getCurrentShareUrl();
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showStatus('Result link copied to clipboard.');
+    } catch (_) {
+      showStatus('Result link ready in address bar.');
+    }
+    trackEvent('share_click', { channel: 'copy_link', page: document.body.dataset.page || '' });
+  });
+
+  shareXBtn?.addEventListener('click', () => {
+    const shareUrl = getCurrentShareUrl();
+    const text = `Check out my 2026 seller profit breakdown on ${getShareTitle()}`;
+    const intent = `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`;
+    window.open(intent, '_blank', 'noopener,noreferrer');
+    trackEvent('share_click', { channel: 'x', page: document.body.dataset.page || '' });
+  });
+
+  shareRedditBtn?.addEventListener('click', () => {
+    const shareUrl = getCurrentShareUrl();
+    const intent = `https://www.reddit.com/submit?url=${encodeURIComponent(shareUrl)}&title=${encodeURIComponent(getShareTitle())}`;
+    window.open(intent, '_blank', 'noopener,noreferrer');
+    trackEvent('share_click', { channel: 'reddit', page: document.body.dataset.page || '' });
+  });
+
+  shareLinkedInBtn?.addEventListener('click', () => {
+    const shareUrl = getCurrentShareUrl();
+    const intent = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`;
+    window.open(intent, '_blank', 'noopener,noreferrer');
+    trackEvent('share_click', { channel: 'linkedin', page: document.body.dataset.page || '' });
+  });
+
+  copyEmbedBtn?.addEventListener('click', async () => {
+    if (!embedTextarea) return;
+    const code = embedTextarea.value;
+    try {
+      await navigator.clipboard.writeText(code);
+      showStatus('Iframe embed code copied to clipboard.');
+    } catch (_) {
+      embedTextarea.select();
+      showStatus('Embed code selected — press Ctrl/Cmd+C to copy.');
+    }
+    trackEvent('embed_code_copied', { page: document.body.dataset.page || '' });
+  });
+}
+
+// Boot global UI & page-specific controller
+initEmbedMode();
+initMobileNav();
+initShareAndEmbed();
+
 const page = document.body.dataset.page || '';
 if (page === 'home') {
   initHomeCompare();
@@ -960,3 +1103,4 @@ if (page === 'home') {
 } else if (page.endsWith('-calculator')) {
   initSingleCalculator(page);
 }
+

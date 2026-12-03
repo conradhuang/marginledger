@@ -45,6 +45,7 @@ jobs:
           AFFILIATE_SHIPSTATION_URL: ${{ vars.AFFILIATE_SHIPSTATION_URL }}
           PRO_CHECKOUT_URL: ${{ vars.PRO_CHECKOUT_URL }}
           CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
+          INDEXNOW_KEY: ${{ vars.INDEXNOW_KEY }}
         run: |
           node scripts/build.mjs
           node scripts/verify.mjs
