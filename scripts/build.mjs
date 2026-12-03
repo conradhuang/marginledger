@@ -300,6 +300,7 @@ function renderDocument({ cfg, helpers, pageId, relPath, title, description, rob
   <meta name="robots" content="${esc(robots)}">
   <meta name="theme-color" content="#14362B">
   ${gscMeta}
+  ${cfg.adsensePublisherId ? `<meta name="google-adsense-account" content="${esc(cfg.adsensePublisherId)}">` : ''}
   <link rel="canonical" href="${esc(canonicalUrl)}">
   <link rel="icon" type="image/svg+xml" href="${url('/assets/favicon.svg')}">
   <link rel="manifest" href="${url('/manifest.webmanifest')}">
