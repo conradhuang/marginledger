@@ -1,0 +1,66 @@
+name: Build, Verify & Deploy MarginLedger to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build static site and run verification suite
+        env:
+          SITE_ORIGIN: ${{ vars.SITE_ORIGIN || 'https://conradhuang.github.io' }}
+          SITE_BASE_PATH: ${{ vars.SITE_BASE_PATH || '/marginledger' }}
+          GA4_MEASUREMENT_ID: ${{ vars.GA4_MEASUREMENT_ID }}
+          CLARITY_PROJECT_ID: ${{ vars.CLARITY_PROJECT_ID }}
+          GOATCOUNTER_SITE: ${{ vars.GOATCOUNTER_SITE }}
+          GSC_VERIFICATION: ${{ vars.GSC_VERIFICATION }}
+          ADSENSE_PUBLISHER_ID: ${{ vars.ADSENSE_PUBLISHER_ID }}
+          AMAZON_AFFILIATE_TAG: ${{ vars.AMAZON_AFFILIATE_TAG }}
+          AFFILIATE_SHOPIFY_URL: ${{ vars.AFFILIATE_SHOPIFY_URL }}
+          AFFILIATE_PRINTIFY_URL: ${{ vars.AFFILIATE_PRINTIFY_URL }}
+          AFFILIATE_QUICKBOOKS_URL: ${{ vars.AFFILIATE_QUICKBOOKS_URL }}
+          AFFILIATE_SHIPSTATION_URL: ${{ vars.AFFILIATE_SHIPSTATION_URL }}
+          PRO_CHECKOUT_URL: ${{ vars.PRO_CHECKOUT_URL }}
+          CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
+        run: |
+          node scripts/build.mjs
+          node scripts/verify.mjs
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
